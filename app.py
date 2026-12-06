@@ -1,12 +1,14 @@
 import html
 import math
 import os
+import re
 from typing import Dict, List
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine, text
 
@@ -36,7 +38,7 @@ EXPECTED_YEAR_MIN, EXPECTED_YEAR_MAX = 2011, 2025
 CUSTOM_CSS = r"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-:root{--canvas:#FBF4E4;--paper:#FFFDF7;--ink:#161513;--muted:#6F675A;--line:#E7DCC6;--beige:#EFE6D3;--yellow:#F3D459;--pink:#F4B6D6;--green:#A3B65D;--blue:#B7C9EE;--black:#121212}
+:root{--canvas:#FBF4E4;--paper:#FFFDF7;--ink:#161513;--muted:#4F483D;--line:#E7DCC6;--beige:#EFE6D3;--yellow:#F3D459;--pink:#F4B6D6;--green:#A3B65D;--blue:#B7C9EE;--black:#2F4A3F;--side:#2F4A3F}
 .stApp,[data-testid="stAppViewContainer"]{background:var(--canvas)!important;color:var(--ink)!important;font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif!important}
 [data-testid="stHeader"]{background:transparent!important}
 .block-container{max-width:1500px;padding:1.6rem 2rem 3rem}
@@ -46,14 +48,14 @@ p,label{color:#4A453B}
 [data-testid="stCaptionContainer"]{color:var(--muted)!important}
 /* Sidebar: panel hitam mengambang */
 section[data-testid="stSidebar"]{background:transparent!important;border:0!important}
-section[data-testid="stSidebar"]>div{background:var(--black)!important;border-radius:30px;margin:14px 0 14px 14px;height:calc(100vh - 28px)!important}
+section[data-testid="stSidebar"]>div{background:var(--side)!important;border:1px solid #3E5B4E!important;border-radius:30px;margin:14px 0 14px 14px;height:calc(100vh - 28px)!important}
 section[data-testid="stSidebar"] h1,section[data-testid="stSidebar"] h2,section[data-testid="stSidebar"] h3,
 section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,section[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
 section[data-testid="stSidebar"] label,section[data-testid="stSidebar"] small{color:#F4EFE4!important}
-section[data-testid="stSidebar"] hr{border-color:#333!important}
+section[data-testid="stSidebar"] hr{border-color:#4C6A5D!important}
 .sidebar-brand{font-weight:800;font-size:1.25rem;letter-spacing:-.02em;color:#fff;padding:.3rem 0 .2rem}
-section[data-testid="stSidebar"] [data-baseweb="select"]>div,section[data-testid="stSidebar"] [data-baseweb="input"]>div{background:#242424!important;border:1px solid #3B3B3B!important;border-radius:14px!important}
-section[data-testid="stSidebar"] [data-baseweb="select"] input,section[data-testid="stSidebar"] [data-baseweb="input"] input{color:#FFFDF8!important;-webkit-text-fill-color:#FFFDF8!important}
+section[data-testid="stSidebar"] [data-baseweb="select"]>div,section[data-testid="stSidebar"] [data-baseweb="input"]>div{background:var(--paper)!important;border:1px solid #D6C7A0!important;border-radius:14px!important}
+section[data-testid="stSidebar"] [data-baseweb="select"] input,section[data-testid="stSidebar"] [data-baseweb="input"] input{color:var(--ink)!important;-webkit-text-fill-color:var(--ink)!important}
 section[data-testid="stSidebar"] [data-baseweb="tag"]{background:var(--pink)!important;border:0!important;border-radius:999px!important}
 section[data-testid="stSidebar"] [data-baseweb="tag"] *{color:#2A1F25!important}
 section[data-testid="stSidebar"] .stButton button{background:var(--pink)!important;color:#2A1F25!important;border:0!important;border-radius:999px!important;font-weight:800!important}
@@ -62,7 +64,7 @@ section[data-testid="stSidebar"] .stButton button{background:var(--pink)!importa
 .hero-kicker{display:inline-block;padding:.35rem .85rem;border-radius:999px;background:var(--pink);color:#3A2530;font-size:.66rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
 .hero-title{font-size:clamp(2.2rem,3.6vw,3.2rem);line-height:1.05;font-weight:800;letter-spacing:-.05em;margin:.7rem 0 .5rem;color:var(--ink)}
 .hero-description{max-width:820px;color:var(--muted);font-size:.95rem;line-height:1.65;margin:0}
-.hero-meta{color:#8A8170;font-size:.68rem;font-weight:700;letter-spacing:.12em;margin-top:.8rem}
+.hero-meta{color:#5A5245;font-size:.68rem;font-weight:700;letter-spacing:.12em;margin-top:.8rem}
 /* KPI: kartu besar warna pekat + bentuk dekoratif */
 .kpi-card{position:relative;overflow:hidden;min-height:150px;padding:1.2rem 1.3rem;border-radius:26px;display:flex;flex-direction:column;justify-content:space-between}
 .kpi-yellow{background:var(--yellow)}.kpi-pink{background:var(--pink)}.kpi-sage{background:var(--green)}.kpi-blue{background:var(--blue)}
@@ -107,7 +109,7 @@ section[data-testid="stSidebar"] .stButton button{background:var(--pink)!importa
 .stButton button,.stDownloadButton button{background:var(--black)!important;color:#FBF4E4!important;border:0!important;border-radius:999px!important;font-weight:700!important;padding:.55rem 1.3rem}
 .stButton button p,.stDownloadButton button p{color:inherit!important}
 hr{border-color:var(--line)!important}
-.footer-note{margin-top:2rem;color:#8A8170;font-size:.75rem;text-align:center}
+.footer-note{margin-top:2rem;color:#5A5245;font-size:.75rem;text-align:center}
 /* Perbaikan presisi */
 .stApp :is(p,h1,h2,h3,h4,label,li,button,input,textarea,td,th,div,span):not([data-testid="stIconMaterial"]):not([class*="aterial"]){font-family:'Plus Jakarta Sans',system-ui,'Segoe UI',sans-serif}
 [data-testid="stAppDeployButton"]{display:none!important}
@@ -115,8 +117,8 @@ section[data-testid="stSidebar"]{box-shadow:none!important;border-right:0!import
 section[data-testid="stSidebar"]>div{margin:14px!important;width:calc(100% - 28px)!important}
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{padding-top:.2rem}
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.7rem}
-section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p{color:#BDB6A8!important}
-section[data-testid="stSidebar"] *{scrollbar-width:thin;scrollbar-color:#444 transparent}
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p{color:#C9D6CD!important}
+section[data-testid="stSidebar"] *{scrollbar-width:thin;scrollbar-color:#6E8C7E transparent}
 .sidebar-brand{letter-spacing:-.01em}
 .hero-title{letter-spacing:-.035em}
 .kpi-deco{width:84px;height:84px;right:-16px;top:-16px}
@@ -138,6 +140,108 @@ section[data-testid="stSidebar"] .stButton button,section[data-testid="stSidebar
 .stTabs [role="tab"] *,.stTabs [data-testid="stTab"] *{background:transparent!important;color:inherit!important;font-weight:700!important}
 .stTabs [role="tab"]::after,.stTabs [role="tab"]::before,.stTabs [role="tablist"]::after{display:none!important}
 .stTabs [data-baseweb="tab-highlight"],.stTabs [data-baseweb="tab-border"]{display:none!important}
+/* ===== REVISI BERDASARKAN HASIL SUS ===== */
+/* 1. Sidebar selaras tema (krem), bukan hitam */
+section[data-testid="stSidebar"] [data-baseweb="select"] svg{fill:var(--ink)!important}
+section[data-testid="stSidebar"] [data-testid="stSliderThumbValue"],section[data-testid="stSidebar"] [data-testid="stTickBarMin"],section[data-testid="stSidebar"] [data-testid="stTickBarMax"]{color:#F4EFE4!important}
+/* 2. Teks keterangan tidak lagi pucat */
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{color:var(--muted)!important;opacity:1!important}
+.chart-help,.section-help{color:#4F483D!important}
+/* 3. Navigasi tab lebih terlihat: ukuran lebih besar, garis tepi, menempel di atas saat scroll */
+.stTabs [role="tablist"]{padding:.4rem 0 .8rem!important;border-bottom:1px solid var(--line)!important;flex-wrap:nowrap!important;overflow-x:auto;gap:.4rem!important}
+.stTabs [role="tab"],.stTabs [data-testid="stTab"],.stTabs [data-baseweb="tab"]{border:1.5px solid #D6C7A0!important;padding:.55rem .95rem!important;white-space:nowrap}
+.stTabs [role="tab"] *,.stTabs [data-testid="stTab"] *{font-size:.88rem!important;white-space:nowrap}
+.stTabs [role="tab"][aria-selected="true"],.stTabs [data-baseweb="tab"][aria-selected="true"]{border-color:var(--black)!important}
+.nav-guide{margin:.4rem 0 .8rem;padding:0;background:transparent;border:0}
+.nav-guide-title{font-weight:800;font-size:.92rem;color:var(--ink);margin-bottom:.55rem}
+.nav-guide-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.5rem}@media(max-width:1100px){.nav-guide-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}}
+.nav-item{padding:.7rem .85rem;border-radius:18px;font-size:.78rem;line-height:1.45;color:#2B2820}
+.nav-item:nth-child(1){background:#F6E08A}.nav-item:nth-child(2){background:#F4C6DD}.nav-item:nth-child(3){background:#C5D39A}.nav-item:nth-child(4){background:#CBD9F2}.nav-item:nth-child(5){background:#DCCDF0}
+.nav-item b{display:block;color:var(--ink);font-size:.84rem;margin-bottom:.15rem}
+/* 4. Insight lebih mudah dipindai: angka di-highlight, rekomendasi dipisah */
+.insight-note strong{background:#F9D9E8;color:#2A2620;border-radius:6px;padding:0 .3rem;font-weight:800}
+.insight-note .insight-rec{margin-top:.55rem;padding-top:.55rem;border-top:1px dashed #D9C9A5}
+.insight-note details{margin-top:.5rem;font-size:.84rem;color:#3E3A30}
+.insight-note summary{cursor:pointer;font-weight:700;color:#2A2620}
+.insight-note details p{margin:.4rem 0 0}
+/* 6. Satu keluarga font untuk semua widget */
+[data-baseweb="select"] *,[data-baseweb="input"] *,[data-baseweb="popover"] *,[data-baseweb="tab"] *,[data-testid="stRadio"] *,[data-testid="stTooltipContent"] *{font-family:'Plus Jakarta Sans',system-ui,'Segoe UI',sans-serif!important}
+[data-testid="stMarkdownContainer"] li{font-size:.92rem;line-height:1.6}
+/* 7. Sidebar: rapatkan ruang kosong di atas, tombol tutup/buka selalu terlihat */
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{padding-top:.4rem!important}
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{padding-bottom:0!important;min-height:0!important}
+[data-testid="stSidebarCollapseButton"]{opacity:1!important;visibility:visible!important}
+[data-testid="stSidebarCollapseButton"] button,[data-testid="stSidebarCollapseButton"] [role="button"]{opacity:1!important;visibility:visible!important;background:var(--pink)!important;border-radius:999px!important;width:2.2rem;height:2.2rem}
+[data-testid="stSidebarCollapseButton"] *{color:#2A1F25!important;fill:#2A1F25!important;opacity:1!important}
+[data-testid="stExpandSidebarButton"],[data-testid="stSidebarCollapsedControl"] button{opacity:1!important;visibility:visible!important;background:var(--pink)!important;border-radius:999px!important;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+[data-testid="stExpandSidebarButton"] *,[data-testid="stSidebarCollapsedControl"] *{color:#2A1F25!important;fill:#2A1F25!important;opacity:1!important}
+/* 8. Kotak Panduan istilah: bentuk & warna selaras dengan kartu lain */
+[data-testid="stExpander"] details{border:0!important;border-radius:22px!important;background:var(--beige)!important}
+[data-testid="stExpander"] summary{padding:.7rem 1.1rem!important;font-weight:700}
+[data-testid="stExpander"] summary p{font-weight:700;color:var(--ink)!important}
+/* 9. Huruf judul tidak terlalu rapat */
+h1,h2,h3,h4{letter-spacing:-.012em!important}
+.hero-title{letter-spacing:-.025em!important}
+.chart-title{letter-spacing:-.005em}
+.kpi-value{letter-spacing:-.025em}
+/* 10. Menu halaman di sidebar */
+.menu-label{font-size:.68rem;font-weight:800;letter-spacing:.14em;color:#C9D6CD;margin:.2rem 0 .4rem}
+.page-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem .9rem;margin:.6rem 0 1rem;padding:.75rem 1.2rem;border-radius:20px;background:var(--beige);color:#2B2820;font-size:.88rem}
+.page-banner b{font-size:1.02rem;color:var(--ink)}
+.page-banner{scroll-margin-top:1rem}
+/* 11. Sidebar: kartu pengelompok, label, tombol, status filter */
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.6rem}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"]{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:22px!important;padding:.35rem .3rem}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlock"]{gap:.5rem}
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p,section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] label{font-size:.82rem;font-weight:700;color:#E3ECE6!important}
+.sidebar-brand{font-size:1.15rem!important}
+.menu-label{font-size:.66rem;font-weight:800;letter-spacing:.16em;color:#C9D6CD;margin:.2rem 0 .7rem}
+.filter-status{font-size:.78rem;font-weight:700;color:#C9D6CD;margin-top:.2rem}
+.filter-status.is-active{color:#F4B6D6}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button{background:transparent!important;border:1.5px solid #F4B6D6!important}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button *{color:#F4B6D6!important}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button:disabled{opacity:.4;border-color:#6E8C7E!important}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button:disabled *{color:#C9D6CD!important}
+section[data-testid="stSidebar"] .st-key-btn_reload_data button{background:rgba(255,255,255,.08)!important;border:0!important}
+section[data-testid="stSidebar"] .st-key-btn_reload_data button *{color:#F4EFE4!important;font-weight:600!important}
+/* 12. Menu sidebar: tombol dengan ikon garis (tanpa emoji) */
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button,section[data-testid="stSidebar"] .st-key-nav_tren button,section[data-testid="stSidebar"] .st-key-nav_tren_on button,section[data-testid="stSidebar"] .st-key-nav_ekonomi button,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button,section[data-testid="stSidebar"] .st-key-nav_data button,section[data-testid="stSidebar"] .st-key-nav_data_on button,section[data-testid="stSidebar"] .st-key-nav_kualitas button,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button{display:flex!important;justify-content:flex-start!important;align-items:center!important;gap:.75rem;width:100%;padding:.5rem 1rem!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;border:0!important;box-shadow:none!important;color:#F4EFE4!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button *,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button *,section[data-testid="stSidebar"] .st-key-nav_tren button *,section[data-testid="stSidebar"] .st-key-nav_tren_on button *,section[data-testid="stSidebar"] .st-key-nav_ekonomi button *,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button *,section[data-testid="stSidebar"] .st-key-nav_data button *,section[data-testid="stSidebar"] .st-key-nav_data_on button *,section[data-testid="stSidebar"] .st-key-nav_kualitas button *,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button *{color:inherit!important;font-size:.9rem!important;font-weight:700!important;text-align:left!important;margin:0!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button::before,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button::before,section[data-testid="stSidebar"] .st-key-nav_tren button::before,section[data-testid="stSidebar"] .st-key-nav_tren_on button::before,section[data-testid="stSidebar"] .st-key-nav_ekonomi button::before,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button::before,section[data-testid="stSidebar"] .st-key-nav_data button::before,section[data-testid="stSidebar"] .st-key-nav_data_on button::before,section[data-testid="stSidebar"] .st-key-nav_kualitas button::before,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button::before{content:"";flex:0 0 18px;width:18px;height:18px;background-color:currentColor;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;-webkit-mask-size:contain;mask-size:contain}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button:hover,section[data-testid="stSidebar"] .st-key-nav_tren button:hover,section[data-testid="stSidebar"] .st-key-nav_ekonomi button:hover,section[data-testid="stSidebar"] .st-key-nav_data button:hover,section[data-testid="stSidebar"] .st-key-nav_kualitas button:hover{background:rgba(255,255,255,.18)!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button,section[data-testid="stSidebar"] .st-key-nav_tren_on button,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button,section[data-testid="stSidebar"] .st-key-nav_data_on button,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button{background:var(--pink)!important;color:#2A1F25!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button *,section[data-testid="stSidebar"] .st-key-nav_tren_on button *,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button *,section[data-testid="stSidebar"] .st-key-nav_data_on button *,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button *{color:#2A1F25!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button::before,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button::before{-webkit-mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='12'%20cy='12'%20r='10'/%3E%3Cline%20x1='2'%20y1='12'%20x2='22'%20y2='12'/%3E%3Cpath%20d='M12%202a15.3%2015.3%200%200%201%204%2010%2015.3%2015.3%200%200%201-4%2010%2015.3%2015.3%200%200%201-4-10%2015.3%2015.3%200%200%201%204-10z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='12'%20cy='12'%20r='10'/%3E%3Cline%20x1='2'%20y1='12'%20x2='22'%20y2='12'/%3E%3Cpath%20d='M12%202a15.3%2015.3%200%200%201%204%2010%2015.3%2015.3%200%200%201-4%2010%2015.3%2015.3%200%200%201-4-10%2015.3%2015.3%200%200%201%204-10z'/%3E%3C/svg%3E")}
+section[data-testid="stSidebar"] .st-key-nav_tren button::before,section[data-testid="stSidebar"] .st-key-nav_tren_on button::before{-webkit-mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolyline%20points='23%206%2013.5%2015.5%208.5%2010.5%201%2018'/%3E%3Cpolyline%20points='17%206%2023%206%2023%2012'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolyline%20points='23%206%2013.5%2015.5%208.5%2010.5%201%2018'/%3E%3Cpolyline%20points='17%206%2023%206%2023%2012'/%3E%3C/svg%3E")}
+section[data-testid="stSidebar"] .st-key-nav_ekonomi button::before,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button::before{-webkit-mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cline%20x1='18'%20y1='20'%20x2='18'%20y2='10'/%3E%3Cline%20x1='12'%20y1='20'%20x2='12'%20y2='4'/%3E%3Cline%20x1='6'%20y1='20'%20x2='6'%20y2='14'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cline%20x1='18'%20y1='20'%20x2='18'%20y2='10'/%3E%3Cline%20x1='12'%20y1='20'%20x2='12'%20y2='4'/%3E%3Cline%20x1='6'%20y1='20'%20x2='6'%20y2='14'/%3E%3C/svg%3E")}
+section[data-testid="stSidebar"] .st-key-nav_data button::before,section[data-testid="stSidebar"] .st-key-nav_data_on button::before{-webkit-mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='11'%20cy='11'%20r='8'/%3E%3Cline%20x1='21'%20y1='21'%20x2='16.65'%20y2='16.65'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='11'%20cy='11'%20r='8'/%3E%3Cline%20x1='21'%20y1='21'%20x2='16.65'%20y2='16.65'/%3E%3C/svg%3E")}
+section[data-testid="stSidebar"] .st-key-nav_kualitas button::before,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button::before{-webkit-mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M22%2011.08V12a10%2010%200%201%201-5.93-9.14'/%3E%3Cpolyline%20points='22%204%2012%2014.01%209%2011.01'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M22%2011.08V12a10%2010%200%201%201-5.93-9.14'/%3E%3Cpolyline%20points='22%204%2012%2014.01%209%2011.01'/%3E%3C/svg%3E")}
+/* 13. Sidebar menyatu dengan layar: penuh dari atas ke bawah, menempel di tepi kiri, hanya sudut kanan yang membulat */
+section[data-testid="stSidebar"]{border:0!important;box-shadow:none!important}
+section[data-testid="stSidebar"]>div{margin:0!important;width:100%!important;height:100vh!important;border:0!important;border-radius:0!important}
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"],section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{overflow-x:hidden!important}
+/* 14. Perataan menu & kerapian sidebar */
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button>div,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button>div,section[data-testid="stSidebar"] .st-key-nav_tren button>div,section[data-testid="stSidebar"] .st-key-nav_tren_on button>div,section[data-testid="stSidebar"] .st-key-nav_ekonomi button>div,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button>div,section[data-testid="stSidebar"] .st-key-nav_data button>div,section[data-testid="stSidebar"] .st-key-nav_data_on button>div,section[data-testid="stSidebar"] .st-key-nav_kualitas button>div,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button>div{flex:1 1 auto!important;width:auto!important;display:flex!important;justify-content:flex-start!important;text-align:left!important}
+section[data-testid="stSidebar"] .st-key-nav_ringkasan button p,section[data-testid="stSidebar"] .st-key-nav_ringkasan_on button p,section[data-testid="stSidebar"] .st-key-nav_tren button p,section[data-testid="stSidebar"] .st-key-nav_tren_on button p,section[data-testid="stSidebar"] .st-key-nav_ekonomi button p,section[data-testid="stSidebar"] .st-key-nav_ekonomi_on button p,section[data-testid="stSidebar"] .st-key-nav_data button p,section[data-testid="stSidebar"] .st-key-nav_data_on button p,section[data-testid="stSidebar"] .st-key-nav_kualitas button p,section[data-testid="stSidebar"] .st-key-nav_kualitas_on button p{text-align:left!important;width:100%;margin:0!important}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlockBorderWrapper"]{border-radius:18px!important;padding:.55rem .45rem!important}
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.65rem}
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"]{margin-bottom:.1rem}
+section[data-testid="stSidebar"] *{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
+section[data-testid="stSidebar"] *::-webkit-scrollbar{width:6px}
+section[data-testid="stSidebar"] *::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);border-radius:6px}
+/* 15. Bagian atas sidebar sebaris (judul sejajar tombol tutup) & baris Reset filter */
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{position:relative;z-index:5;height:auto!important;min-height:0!important;padding:.8rem .9rem 0!important}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{padding-top:0!important;margin-top:-2.7rem}
+.menu-label span{font-weight:600;letter-spacing:.02em;color:#9FB5A8}
+.filter-status{margin:0!important;font-size:.8rem}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button{min-height:2.3rem!important;padding:.3rem .7rem!important}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button:disabled{opacity:1!important;border-color:rgba(244,182,214,.3)!important}
+section[data-testid="stSidebar"] .st-key-btn_reset_filters button:disabled *{color:rgba(244,182,214,.5)!important}
+/* 5. Chip ringkasan tabel */
+.chip-row{margin:.2rem 0 .6rem}
+.chip{display:inline-block;margin:0 .5rem .4rem 0;padding:.35rem .9rem;border-radius:999px;font-size:.82rem;font-weight:700;color:var(--ink)}
+.chip:nth-child(1){background:var(--yellow)}.chip:nth-child(2){background:var(--pink)}.chip:nth-child(3){background:var(--blue)}
+.glossary-term{font-weight:800;color:var(--ink)}
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -166,6 +270,32 @@ def get_engine():
     return create_engine(database_url, pool_pre_ping=True, future=True)
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def check_db_privileges():
+    """Baca hak akses akun koneksi langsung dari PostgreSQL (bukan hanya menebak dari nama akun)."""
+    from sqlalchemy import text as sql_text  # alias lokal: nama `text` dipakai sebagai variabel di bagian lain file ini
+
+    query = sql_text(
+        """
+        SELECT current_user AS db_user,
+               COALESCE(r.rolsuper, false) AS is_superuser,
+               has_table_privilege(current_user, :view, 'SELECT') AS can_select,
+               (has_table_privilege(current_user, :view, 'INSERT')
+                OR has_table_privilege(current_user, :view, 'UPDATE')
+                OR has_table_privilege(current_user, :view, 'DELETE')) AS can_write,
+               has_schema_privilege(current_user, 'mart_schema', 'CREATE') AS can_create
+        FROM pg_roles r
+        WHERE r.rolname = current_user
+        """
+    )
+    try:
+        with get_engine().connect() as conn:
+            row = conn.execute(query, {"view": "mart_schema.vw_global_happiness_dashboard"}).mappings().first()
+        return dict(row) if row else None
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=300, show_spinner="Mengambil data dari PostgreSQL...")
 def load_data() -> pd.DataFrame:
     query = "SELECT * FROM mart_schema.vw_global_happiness_dashboard"
@@ -178,6 +308,13 @@ def load_data() -> pd.DataFrame:
 # ============================================================
 # Merah (rendah) -> kuning -> hijau tua (tinggi): kontras jelas, selaras dengan palet dashboard
 HAPPINESS_SCALE = ["#D9644A", "#F0A15A", "#F3D459", "#A3B65D", "#2F6F5E"]
+
+# Satu palet untuk semua grafik (diturunkan dari warna tema: biru, pink, hijau, kuning, lilac) agar warna konsisten
+# Aturan warna: BIRU = skor kebahagiaan | EMAS = indikator ekonomi | HIJAU/KORAL = tertinggi/terendah
+PAL_BLUE, PAL_PINK, PAL_GREEN, PAL_GOLD = "#5B7DB8", "#D6648F", "#6F8F3A", "#C9A227"
+PAL_LILAC, PAL_ORANGE, PAL_GREY, PAL_TEAL = "#8A6BB0", "#E07B39", "#7E8795", "#2A9D8F"
+PAL_CORAL = "#D9644A"
+CHART_PALETTE = [PAL_BLUE, PAL_PINK, PAL_GREEN, PAL_GOLD, PAL_LILAC, PAL_ORANGE, PAL_GREY, PAL_TEAL]
 
 
 def score_range(series: pd.Series, pad: float = 0.1) -> tuple:
@@ -213,13 +350,13 @@ DRIVER_LABELS = {
 }
 RESIDUAL_LABEL = "Tidak terjelaskan (residual)"
 DRIVER_COLORS = {
-    "GDP per kapita": "#D9B84A",
-    "Dukungan sosial": "#D88BB0",
-    "Harapan hidup sehat": "#8FAA5B",
-    "Kebebasan memilih": "#6F8FD0",
-    "Kemurahan hati": "#9B82C4",
-    "Persepsi korupsi": "#E0966A",
-    RESIDUAL_LABEL: "#9AA0A6",
+    "GDP per kapita": PAL_GOLD,
+    "Dukungan sosial": PAL_PINK,
+    "Harapan hidup sehat": PAL_GREEN,
+    "Kebebasan memilih": PAL_BLUE,
+    "Kemurahan hati": PAL_LILAC,
+    "Persepsi korupsi": PAL_ORANGE,
+    RESIDUAL_LABEL: PAL_GREY,
 }
 
 
@@ -267,9 +404,34 @@ def correlation_strength(rho: float) -> str:
     return "sangat lemah"
 
 
-def insight_box(text: str) -> None:
-    """Kotak insight singkat: apa yang terlihat, artinya, dan rekomendasi."""
-    st.markdown(f'<div class="insight-note"><b>Insight:</b> {html.escape(text)}</div>', unsafe_allow_html=True)
+_NUM_PATTERN = re.compile(r"(?<![\w.])([+\-\u2212]?\d+[.,]\d+%?|[+\-\u2212]\d+%?|\d+%|\d+(?=\s(?:negara|observasi|poin)))")
+
+
+def _highlight_numbers(escaped_text: str) -> str:
+    """Tebalkan angka penting (skor, selisih, persen, jumlah) pada teks yang sudah di-escape."""
+    return _NUM_PATTERN.sub(r"<strong>\1</strong>", escaped_text)
+
+
+def insight_box(text: str, body_lines: int = 0) -> None:
+    """Kotak insight ringkas: 2 kalimat inti, rekomendasi di baris sendiri, catatan metodologi dilipat."""
+    body, _, recommendation = text.partition("Rekomendasi:")
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9(\"])", body.strip()) if s]
+    main, extra = sentences[:2], sentences[2:]
+    body_html = f'<b>Insight:</b> {_highlight_numbers(html.escape(" ".join(main)))}'
+    if body_lines:  # samakan tinggi isi insight pada kartu yang berdampingan
+        body_html = f'<div style="min-height:{body_lines * 1.5}em">{body_html}</div>'
+    parts = [body_html]
+    if extra:
+        parts.append(
+            '<details><summary>Catatan tambahan</summary><p>'
+            f'{_highlight_numbers(html.escape(" ".join(extra)))}</p></details>'
+        )
+    if recommendation.strip():
+        parts.append(
+            '<div class="insight-rec"><b>Rekomendasi:</b> '
+            f'{_highlight_numbers(html.escape(recommendation.strip()))}</div>'
+        )
+    st.markdown(f'<div class="insight-note">{"".join(parts)}</div>', unsafe_allow_html=True)
 
 
 def chart_heading(title: str, description: str = "") -> None:
@@ -278,24 +440,24 @@ def chart_heading(title: str, description: str = "") -> None:
         st.markdown(f'<div class="chart-help">{html.escape(description)}</div>', unsafe_allow_html=True)
 
 
-def style_chart(fig, height: int = 360):
+def style_chart(fig, height: int = 360, margin=None):
     fig.update_layout(
         template="plotly_white",
-        colorway=["#161513", "#E58FB5", "#E9C74A", "#8FA85A", "#7FA0D8", "#B792DB"],
+        colorway=CHART_PALETTE,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Plus Jakarta Sans, Arial, sans-serif", size=12, color="#3B3832"),
         title=dict(font=dict(size=16, color="#302D27")),
-        margin=dict(l=18, r=22, t=35, b=22),
+        margin=margin or dict(l=18, r=22, t=35, b=22),
         height=height,
         hoverlabel=dict(
             bgcolor="#161513",
             bordercolor="#161513",
-            font=dict(color="#FFFFFF"),
+            font=dict(color="#FFFFFF", family="Plus Jakarta Sans, Arial, sans-serif", size=12),
         ),
         legend=dict(
             bgcolor="rgba(255,255,255,0)",
-            font=dict(color="#555047", size=10),
+            font=dict(color="#3B3832", size=12),
         ),
     )
     fig.update_xaxes(
@@ -303,22 +465,22 @@ def style_chart(fig, height: int = 360):
         gridcolor="#EFE7D6",
         zeroline=False,
         linecolor="#D9CDB4",
-        tickfont=dict(color="#625C53"),
-        title_font=dict(color="#625C53"),
+        tickfont=dict(color="#3B3832", size=12),
+        title_font=dict(color="#3B3832", size=12),
     )
     fig.update_yaxes(
         showgrid=True,
         gridcolor="#EFE7D6",
         zeroline=False,
         linecolor="#D9CDB4",
-        tickfont=dict(color="#625C53"),
-        title_font=dict(color="#625C53"),
+        tickfont=dict(color="#3B3832", size=12),
+        title_font=dict(color="#3B3832", size=12),
     )
     return fig
 
 
-def show_chart(fig, height: int = 360) -> None:
-    style_chart(fig, height=height)
+def show_chart(fig, height: int = 360, margin=None) -> None:
+    style_chart(fig, height=height, margin=margin)
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "responsive": True})
 
 
@@ -399,57 +561,146 @@ if df.empty:
 
 
 # ============================================================
-# 6. HEADER
+# 6. KONTEN HEADER (ditampilkan di section 10)
 # ============================================================
-st.markdown(
-    """
-    <div class="hero">
-      <div class="hero-kicker">Business Intelligence Dashboard</div>
-      <div class="hero-title">Global Happiness Intelligence</div>
-      <p class="hero-description">
-        Memahami pola kebahagiaan antarnegara melalui data World Happiness Report
-        dan indikator ekonomi World Bank periode 2011–2025.
-      </p>
-      <div class="hero-meta">WORLD HAPPINESS REPORT · WORLD BANK · DATA WAREHOUSE POSTGRESQL</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+HERO_HTML = """
+<div class="hero">
+  <div class="hero-kicker">Business Intelligence Dashboard</div>
+  <div class="hero-title">Global Happiness Intelligence</div>
+  <p class="hero-description">
+    Memahami pola kebahagiaan antarnegara melalui data World Happiness Report (WHR)
+    dan indikator ekonomi World Bank periode 2011–2025.
+  </p>
+  <div class="hero-meta">WORLD HAPPINESS REPORT · WORLD BANK · DATA WAREHOUSE POSTGRESQL</div>
+</div>
+"""
+
+GLOSSARY_MD = """
+- **WHR (World Happiness Report)**: laporan tahunan tentang kebahagiaan dunia yang bersumber dari survei Gallup World Poll.
+- **Skor kebahagiaan (0–10)**: penilaian warga atas hidupnya sendiri pada "tangga kehidupan" (0 = terburuk, 10 = terbaik). Angkanya rata-rata 3 tahun, bukan nilai satu tahun saja.
+- **GDP per kapita**: total output ekonomi dibagi jumlah penduduk; gambaran kasar tingkat kemakmuran rata-rata.
+- **Dukungan sosial**: apakah seseorang punya orang yang bisa diandalkan saat kesulitan.
+- **Harapan hidup sehat**: rata-rata jumlah tahun seseorang hidup dalam kondisi sehat.
+- **Kebebasan memilih**: kepuasan warga atas kebebasan menentukan pilihan hidupnya.
+- **Kemurahan hati**: kecenderungan warga menyumbang/berdonasi.
+- **Persepsi korupsi**: seberapa luas korupsi dianggap ada di pemerintahan dan bisnis. Makin rendah persepsinya, makin besar kontribusinya pada skor.
+- **Kontribusi faktor**: seberapa besar tiap faktor "menjelaskan" skor suatu negara. Ini bukan bukti sebab-akibat.
+- **Dystopia & residual**: Dystopia adalah negara rekaan yang paling tidak bahagia sebagai pembanding. Residual adalah bagian skor yang tidak bisa dijelaskan enam faktor di atas.
+- **Batas bawah / atas skor (whisker)**: rentang ketidakpastian dari skor sebuah negara.
+- **Korelasi (rho)**: ukuran kekuatan hubungan dua hal, dari -1 sampai +1. Makin dekat ke 0, makin lemah hubungannya.
+"""
+
+
+def render_glossary() -> None:
+    """Panduan istilah, ditampilkan di semua halaman."""
+    with st.expander("Panduan istilah: apa itu WHR, GDP, Dystopia, dan lainnya?"):
+        st.markdown(GLOSSARY_MD)
+
+
+# ============================================================
+# 6b. DAFTAR HALAMAN (menu ada di sidebar)
+# ============================================================
+PAGE_OVERVIEW = "Ringkasan Global"
+PAGE_TREND = "Tren Kebahagiaan"
+PAGE_ECONOMY = "Ekonomi & Sosial"
+PAGE_DATA = "Jelajahi Data"
+PAGE_QUALITY = "Kualitas Data & Lineage"
+PAGES = {
+    PAGE_OVERVIEW: "Peta, peringkat negara, dan 6 faktor kebahagiaan",
+    PAGE_TREND: "Perubahan skor tiap tahun dan perbandingan negara",
+    PAGE_ECONOMY: "Hubungan skor dengan GDP, pengangguran, dan inflasi",
+    PAGE_DATA: "Tabel lengkap negara per tahun, bisa diunduh (CSV)",
+    PAGE_QUALITY: "Pengecekan data dan asal-usul datanya",
+}
+# kode singkat di URL (?halaman=tren) supaya menu yang dipilih bertahan saat browser di-refresh
+PAGE_SHORT = {PAGE_QUALITY: "Kualitas Data"}  # nama lebih singkat untuk tombol di sidebar
+PAGE_SLUGS = {PAGE_OVERVIEW: "ringkasan", PAGE_TREND: "tren", PAGE_ECONOMY: "ekonomi", PAGE_DATA: "data", PAGE_QUALITY: "kualitas"}
+SLUG_TO_PAGE = {slug: page for page, slug in PAGE_SLUGS.items()}
 
 
 # ============================================================
 # 7. SIDEBAR FILTERS
 # ============================================================
 with st.sidebar:
-    st.markdown('<div class="sidebar-brand">GLOBAL <span style="color:#F1DCE5">HAPPINESS</span></div>', unsafe_allow_html=True)
-    st.caption("PANEL FILTER ANALISIS")
-    st.divider()
+    st.markdown('<div class="sidebar-brand">GLOBAL <span style="color:#F4B6D6">HAPPINESS</span></div>', unsafe_allow_html=True)
+    st.caption("Panel navigasi dan filter")
 
+    # ---------- Kartu 1: menu halaman ----------
+    with st.container(border=True):
+        st.markdown('<div class="menu-label">MENU</div>', unsafe_allow_html=True)
+        if "_from_url" not in st.session_state:  # apakah halaman dibuka/di-refresh dengan ?halaman=... di URL
+            st.session_state["_from_url"] = "halaman" in st.query_params
+        if st.session_state.get("nav_page") not in PAGES:
+            st.session_state["nav_page"] = SLUG_TO_PAGE.get(st.query_params.get("halaman"), PAGE_OVERVIEW)
+
+        def go_to_page(page_name: str) -> None:
+            st.session_state["nav_page"] = page_name
+
+        for page_name in PAGES:
+            is_active = st.session_state["nav_page"] == page_name
+            st.button(
+                PAGE_SHORT.get(page_name, page_name),
+                key=f"nav_{PAGE_SLUGS[page_name]}" + ("_on" if is_active else ""),  # akhiran _on dipakai CSS untuk menandai halaman aktif
+                on_click=go_to_page,
+                args=(page_name,),
+                type="primary" if is_active else "secondary",
+                width="stretch",
+            )
+        current_page = st.session_state["nav_page"]
+        st.query_params["halaman"] = PAGE_SLUGS[current_page]
+
+    # ---------- Kartu 2: filter data ----------
     all_years = sorted(df["year"].dropna().astype(int).unique().tolist())
-    if len(all_years) > 1:
-        year_range = st.slider(
-            "Rentang tahun",
-            min_value=int(min(all_years)),
-            max_value=int(max(all_years)),
-            value=(int(min(all_years)), int(max(all_years))),
-            key="filter_year_range",
-        )
-    else:
-        year_range = (int(all_years[0]), int(all_years[0]))
-        st.caption(f"Data hanya tersedia untuk tahun {all_years[0]}")
+    default_years = (int(min(all_years)), int(max(all_years)))
 
-    region_options = sorted(df["region_name"].dropna().astype(str).unique().tolist()) if "region_name" in df.columns else []
-    selected_regions = st.multiselect("Wilayah", region_options, default=[], key="filter_regions", placeholder="Semua wilayah")
+    def reset_filters() -> None:
+        """Kembalikan semua filter ke kondisi awal (semua data)."""
+        if len(all_years) > 1:
+            st.session_state["filter_year_range"] = default_years
+        for key in ("filter_regions", "filter_income", "filter_countries"):
+            st.session_state[key] = []
 
-    income_options = sorted(df["income_level_name"].dropna().astype(str).unique().tolist()) if "income_level_name" in df.columns else []
-    selected_income = st.multiselect("Kelompok pendapatan", income_options, default=[], key="filter_income", placeholder="Semua kelompok")
+    with st.container(border=True):
+        st.markdown('<div class="menu-label">FILTER DATA<span> · semua halaman</span></div>', unsafe_allow_html=True)
 
-    country_options = sorted(df["country_name"].dropna().astype(str).unique().tolist())
-    selected_countries = st.multiselect("Negara", country_options, default=[], key="filter_countries", placeholder="Semua negara")
-    st.caption("Filter di atas berlaku untuk semua tab.")
+        if len(all_years) > 1:
+            year_range = st.slider(
+                "Rentang tahun",
+                min_value=default_years[0],
+                max_value=default_years[1],
+                value=default_years,
+                key="filter_year_range",
+            )
+        else:
+            year_range = (int(all_years[0]), int(all_years[0]))
+            st.caption(f"Data hanya tersedia untuk tahun {all_years[0]}")
 
-    st.divider()
-    if st.button("↻  Muat ulang data", width="stretch"):
+        region_options = sorted(df["region_name"].dropna().astype(str).unique().tolist()) if "region_name" in df.columns else []
+        selected_regions = st.multiselect("Wilayah", region_options, default=[], key="filter_regions", placeholder="Semua wilayah")
+
+        income_options = sorted(df["income_level_name"].dropna().astype(str).unique().tolist()) if "income_level_name" in df.columns else []
+        selected_income = st.multiselect("Kelompok pendapatan", income_options, default=[], key="filter_income", placeholder="Semua kelompok")
+
+        country_options = sorted(df["country_name"].dropna().astype(str).unique().tolist())
+        selected_countries = st.multiselect("Negara", country_options, default=[], key="filter_countries", placeholder="Semua negara")
+
+        active_filters = sum([
+            tuple(year_range) != default_years,
+            bool(selected_regions),
+            bool(selected_income),
+            bool(selected_countries),
+        ])
+        status_col, reset_col = st.columns([3, 2], vertical_alignment="center")
+        with status_col:
+            if active_filters:
+                st.markdown(f'<div class="filter-status is-active">● {active_filters} filter aktif</div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="filter-status">Semua data</div>', unsafe_allow_html=True)
+        with reset_col:
+            st.button("↺  Reset", on_click=reset_filters, disabled=active_filters == 0, key="btn_reset_filters", width="stretch")
+
+    # ---------- Footer ----------
+    if st.button("↻  Muat ulang data", key="btn_reload_data", width="stretch"):
         st.cache_data.clear()
         st.rerun()
     st.caption("Sumber data: Data Mart PostgreSQL")
@@ -484,6 +735,15 @@ total_countries = int(data["country_name"].nunique())
 total_observations = int(len(data))
 avg_gdp = float(data["gdp_per_kapita"].mean()) if "gdp_per_kapita" in data.columns else float("nan")
 
+
+
+# ============================================================
+# 10. HEADER HALAMAN
+#     Judul besar + KPI + sorotan untuk semua halaman, lalu banner halaman aktif.
+# ============================================================
+# Judul, KPI, dan sorotan tampil di semua halaman (bagian ini milik semua menu); banner di bawahnya menandai halaman aktif
+st.markdown(HERO_HTML, unsafe_allow_html=True)
+render_glossary()
 kpi_cols = st.columns(4, gap="medium")
 kpi_values = [
     ("RATA-RATA KEBAHAGIAAN", f"{avg_happiness:.2f} / 10", "Rata-rata skor antar negara pada filter aktif", "kpi-yellow"),
@@ -508,30 +768,57 @@ if not country_average.empty:
     )
     st.markdown(f'<div class="insight-box">{insight_html}</div>', unsafe_allow_html=True)
 
-
-# ============================================================
-# 10. MAIN NAVIGATION
-# ============================================================
-tab_overview, tab_trend, tab_economy, tab_data, tab_quality = st.tabs(
-    ["Ringkasan Global", "Tren Kebahagiaan", "Ekonomi & Sosial", "Jelajahi Data", "Kualitas Data & Lineage"]
+st.markdown(
+    f'<div class="page-banner"><b>{html.escape(current_page)}</b><span>{html.escape(PAGES[current_page])}</span></div>',
+    unsafe_allow_html=True,
 )
+
+# Setiap pindah halaman (dan saat halaman pertama dibuka/di-refresh), mulai dari atas halaman itu
+_prev_page = st.session_state.get("_last_page")
+st.session_state["_last_page"] = current_page
+if _prev_page is None or _prev_page != current_page:
+    st.session_state["_nav_count"] = st.session_state.get("_nav_count", 0) + 1
+    # nomor navigasi dimasukkan ke skrip agar isinya selalu beda -> iframe dimuat ulang dan skrip berjalan lagi
+    components.html(
+        f"""
+        <script>
+        /* nav {st.session_state["_nav_count"]} */
+        try {{
+          const win = window.parent;
+          const doc = win.document;
+          const toTop = () => {{
+            win.scrollTo(0, 0);
+            doc.querySelectorAll("*").forEach(el => {{
+              if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) el.scrollTop = 0;
+            }});
+          }};
+          toTop();
+          let n = 0;
+          const timer = setInterval(() => {{ toTop(); if (++n >= 20) clearInterval(timer); }}, 50);
+        }} catch (e) {{ console.log("scroll reset gagal:", e); }}
+        </script>
+        """,
+        height=0,
+    )
 
 
 # ============================================================
 # TAB 1 — GLOBAL OVERVIEW
 # ============================================================
-with tab_overview:
+if current_page == PAGE_OVERVIEW:
     section_heading(
         "Gambaran kebahagiaan dunia",
         "Peta memperlihatkan rata-rata skor per negara. Grafik di samping menunjukkan negara dengan rata-rata skor tertinggi dan terendah pada filter aktif.",
     )
 
-    col_map, col_rank = st.columns([1.35, 1], gap="large")
-    with col_map:
+    with st.container():
         with st.container(border=True):
             chart_heading("Peta skor kebahagiaan", "Warna lebih gelap menunjukkan skor rata-rata yang lebih tinggi.")
             map_years = sorted(data["year"].unique().tolist(), reverse=True)
-            map_choice = st.selectbox("Periode peta", ["Rata-rata seluruh periode"] + map_years, key="map_year")
+            map_options = ["Rata-rata seluruh periode"] + map_years
+            if st.session_state.get("map_year") not in map_options:  # pilihan lama sudah tidak ada setelah filter berubah
+                st.session_state.pop("map_year", None)
+            map_choice = st.columns([1, 2])[0].selectbox("Periode peta", map_options, key="map_year")
             map_source = data if map_choice == "Rata-rata seluruh periode" else data[data["year"] == map_choice]
             if "iso3" in data.columns:
                 map_data = (
@@ -567,12 +854,12 @@ with tab_overview:
                     )
                     fig_map.update_layout(
                         paper_bgcolor="rgba(0,0,0,0)",
-                        font=dict(color="#3B3832", family="Arial, sans-serif"),
+                        font=dict(color="#3B3832", family="Plus Jakarta Sans, Arial, sans-serif", size=12),
                         margin=dict(l=0, r=0, t=5, b=0),
-                        height=440,
+                        height=470,
                         coloraxis_colorbar=dict(
-                            title=dict(text="Skor", font=dict(color="#161513")),
-                            tickfont=dict(color="#161513"),
+                            title=dict(text="Skor", font=dict(color="#3B3832", size=12)),
+                            tickfont=dict(color="#3B3832", size=12),
                             thickness=13, len=.72,
                         ),
                     )
@@ -582,9 +869,10 @@ with tab_overview:
             else:
                 st.info("Kolom ISO3 tidak tersedia pada Data Mart.")
 
-    with col_rank:
+    col_top, col_bottom = st.columns(2, gap="large")
+    with col_top:
         with st.container(border=True):
-            chart_heading("5 negara dengan skor tertinggi", "Diurutkan berdasarkan rata-rata skor kebahagiaan.")
+            chart_heading("5 negara dengan skor tertinggi", "Negara dengan rata-rata skor tertinggi pada filter aktif.")
             top5 = country_average.head(5).sort_values(ascending=True).rename_axis("Negara").reset_index(name="Skor")
             fig_top = px.bar(
                 top5,
@@ -593,12 +881,13 @@ with tab_overview:
                 orientation="h",
                 text="Skor",
             )
-            fig_top.update_traces(marker_color="#6F8F3A")
+            fig_top.update_traces(marker_color=PAL_GREEN)
             fig_top.update_traces(texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
-            fig_top.update_layout(showlegend=False, margin=dict(l=5, r=35, t=10, b=10), height=220)
+            fig_top.update_layout(showlegend=False, xaxis_title="Skor", yaxis_title="", margin=dict(l=5, r=35, t=10, b=10), height=260)
             fig_top.update_xaxes(range=[0, 9])  # skala sama dengan grafik skor terendah
-            show_chart(fig_top, height=220)
+            show_chart(fig_top, height=260)
 
+    with col_bottom:
         with st.container(border=True):
             chart_heading("5 negara dengan skor terendah", "Negara dengan rata-rata skor terendah pada filter aktif.")
             bottom5 = country_average.tail(5).sort_values(ascending=False).rename_axis("Negara").reset_index(name="Skor")
@@ -609,11 +898,11 @@ with tab_overview:
                 orientation="h",
                 text="Skor",
             )
-            fig_bottom.update_traces(marker_color="#D9644A")
+            fig_bottom.update_traces(marker_color=PAL_CORAL)
             fig_bottom.update_traces(texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
-            fig_bottom.update_layout(showlegend=False, margin=dict(l=5, r=35, t=10, b=10), height=220)
+            fig_bottom.update_layout(showlegend=False, xaxis_title="Skor", yaxis_title="", margin=dict(l=5, r=35, t=10, b=10), height=260)
             fig_bottom.update_xaxes(range=[0, 9])
-            show_chart(fig_bottom, height=220)
+            show_chart(fig_bottom, height=260)
 
     st.caption("Catatan: skor pada peta dan peringkat merupakan rata-rata dari data yang lolos filter. Cakupan negara dapat berbeda antarperiode.")
 
@@ -626,7 +915,7 @@ with tab_overview:
             f"selisih {top_mean - bottom_mean:.2f} poin dari total {len(country_average)} negara pada filter aktif. "
             "Jarak sebesar ini menunjukkan ketimpangan kesejahteraan subjektif antarnegara; sebabnya perlu ditelusuri, "
             "bukan disimpulkan dari peta. Rekomendasi: gunakan filter wilayah atau kelompok pendapatan untuk "
-            "membandingkan negara yang kondisinya setara, lalu lihat faktor penyebabnya di tab Ekonomi & Sosial."
+            "membandingkan negara yang kondisinya setara, lalu lihat faktor penyebabnya di halaman Ekonomi & Sosial."
         )
     elif len(country_average) >= 2:
         insight_box(
@@ -699,13 +988,13 @@ with tab_overview:
         income_perf["urutan"] = income_perf["income_level_name"].map({n: k for k, n in enumerate(income_order)}).fillna(99)
         income_perf = income_perf.sort_values("urutan")
 
-        col_region, col_income = st.columns([1.35, 1], gap="large")
+        col_region, col_income = st.columns(2, gap="large")
         with col_region:
             with st.container(border=True):
                 chart_heading("Rata-rata skor per wilayah", "Angka dalam kurung adalah jumlah negara.")
                 region_perf["label"] = region_perf["region_name"] + " (" + region_perf["negara"].astype(str) + ")"
                 fig_region = px.bar(region_perf, x="skor", y="label", orientation="h", text="skor")
-                fig_region.update_traces(marker_color="#6F8FB8", texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
+                fig_region.update_traces(marker_color=PAL_BLUE, texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
                 fig_region.update_yaxes(categoryorder="array", categoryarray=list(region_perf["label"])[::-1], automargin=True)
                 fig_region.update_layout(showlegend=False, xaxis_title="Rata-rata skor", yaxis_title="", margin=dict(l=10, r=70, t=12, b=12))
                 fig_region.update_xaxes(range=[0, float(region_perf["skor"].max()) * 1.2])
@@ -714,9 +1003,11 @@ with tab_overview:
             with st.container(border=True):
                 chart_heading("Rata-rata skor per kelompok pendapatan", "Diurutkan dari pendapatan rendah ke tinggi.")
                 income_perf["label"] = income_perf["income_level_name"] + " (" + income_perf["negara"].astype(str) + ")"
-                fig_income = px.bar(income_perf, x="label", y="skor", text="skor")
-                fig_income.update_traces(marker_color="#C28A48", texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
-                fig_income.update_layout(showlegend=False, xaxis_title="", yaxis_title="Rata-rata skor", margin=dict(l=10, r=10, t=12, b=12))
+                fig_income = px.bar(income_perf, x="skor", y="label", orientation="h", text="skor")
+                fig_income.update_traces(marker_color=PAL_BLUE, texttemplate="%{text:.2f}", textposition="outside", cliponaxis=False)
+                fig_income.update_yaxes(categoryorder="array", categoryarray=list(income_perf["label"]), autorange="reversed", automargin=True)
+                fig_income.update_layout(showlegend=False, xaxis_title="Rata-rata skor", yaxis_title="", margin=dict(l=10, r=70, t=12, b=12))
+                fig_income.update_xaxes(range=[0, float(income_perf["skor"].max()) * 1.2])
                 show_chart(fig_income, height=340)
 
         n_all_countries = int(data["country_name"].nunique())
@@ -731,19 +1022,19 @@ with tab_overview:
             ranked_regions = region_perf
         if len(ranked_regions) >= 2:
             hi_r, lo_r = ranked_regions.iloc[0], ranked_regions.iloc[-1]
-            text = (
+            band_insight = (
                 f"Di antara wilayah dengan minimal 3 negara, rata-rata skor tertinggi ada di {hi_r['region_name']} "
                 f"({hi_r['skor']:.2f}; {int(hi_r['negara'])} negara) dan terendah di {lo_r['region_name']} "
                 f"({lo_r['skor']:.2f}; {int(lo_r['negara'])} negara), selisih {hi_r['skor'] - lo_r['skor']:.2f} poin."
             )
             if len(income_perf) >= 2:
                 hi_i, lo_i = income_perf.sort_values("skor").iloc[-1], income_perf.sort_values("skor").iloc[0]
-                text += (
+                band_insight += (
                     f" Menurut kelompok pendapatan, {hi_i['income_level_name']} rata-rata {hi_i['skor']:.2f} berbanding "
                     f"{lo_i['income_level_name']} {lo_i['skor']:.2f}."
                 )
-            text += " Rekomendasi: prioritaskan telaah faktor penyebab pada wilayah dan kelompok dengan skor terendah."
-            insight_box(text)
+            band_insight += " Rekomendasi: prioritaskan telaah faktor penyebab pada wilayah dan kelompok dengan skor terendah."
+            insight_box(band_insight)
 
 
 
@@ -751,9 +1042,11 @@ with tab_overview:
     if {"band_key", "band_label"}.issubset(data.columns) and data["band_label"].notna().any():
         section_heading(
             "Sebaran kategori kebahagiaan",
-            "Setiap observasi dikelompokkan ke lima kategori (DIM_HAPPINESS_BAND) berdasarkan batas skor tetap, sehingga kategori dapat dibandingkan antartahun.",
+            "Setiap observasi dikelompokkan ke lima kategori kebahagiaan sesuai definisi pada DIM_HAPPINESS_BAND di data warehouse.",
         )
         band_years = sorted(data["year"].unique().tolist(), reverse=True)
+        if st.session_state.get("band_year") not in band_years:
+            st.session_state.pop("band_year", None)
         band_year = st.selectbox("Tahun yang ditampilkan", band_years, index=0, key="band_year")
         all_bands = data[["band_key", "band_label"]].dropna().drop_duplicates().sort_values("band_key")
         band_colors = dict(zip(all_bands["band_label"], HAPPINESS_SCALE))
@@ -782,23 +1075,23 @@ with tab_overview:
                 frame = data[data["year"] == year].dropna(subset=["band_label"])
                 n = frame["country_name"].nunique()
                 return (frame[frame["band_label"].isin(top_two)]["country_name"].nunique() / n * 100) if n else float("nan")
-            text = (
-                f"Pada {band_year}, kategori terbanyak adalah {biggest['band_label']} ({int(biggest['negara'])} dari {total_b} negara)."
+            band_trend_insight = (
+                f"Pada {band_year}, kategori dengan jumlah negara terbanyak adalah {biggest['band_label']} ({int(biggest['negara'])} dari {total_b} negara)."
             )
             y0, y1 = int(min(band_years)), int(max(band_years))
             if y0 != y1 and len(top_two) == 2:
-                text += (
+                band_trend_insight += (
                     f" Porsi negara di dua kategori tertinggi ({top_two[0]} dan {top_two[1]}) berubah dari {top_share(y0):.0f}% ({y0}) "
                     f"menjadi {top_share(y1):.0f}% ({y1}); cakupan negara berbeda tiap tahun sehingga bandingkan dengan hati-hati."
                 )
-            text += " Rekomendasi: gunakan filter wilayah atau pendapatan untuk melihat kelompok mana yang menumpuk di kategori rendah."
-            insight_box(text)
+            band_trend_insight += " Rekomendasi: gunakan filter wilayah atau pendapatan untuk melihat kelompok mana yang menumpuk di kategori rendah."
+            insight_box(band_trend_insight)
 
 
 # ============================================================
 # TAB 2 — HAPPINESS TRENDS
 # ============================================================
-with tab_trend:
+if current_page == PAGE_TREND:
     section_heading(
         "Perubahan skor dari tahun ke tahun",
         "Gunakan grafik global untuk melihat arah perubahan, lalu pilih negara untuk melihat pola masing-masing.",
@@ -819,7 +1112,7 @@ with tab_trend:
             hover_data={"jumlah_negara": True, "rata_rata_skor": ":.2f"},
             labels={"year": "Tahun", "rata_rata_skor": "Rata-rata skor", "jumlah_negara": "Jumlah negara"},
         )
-        fig_annual.update_traces(line=dict(color="#566E86", width=3), marker=dict(size=9, color="#C47D9C"))
+        fig_annual.update_traces(line=dict(color=PAL_BLUE, width=3), marker=dict(size=9, color=PAL_BLUE))
         fig_annual.update_layout(showlegend=False, yaxis_title="Rata-rata skor", xaxis_title="Tahun")
         show_chart(fig_annual, height=360)
 
@@ -844,10 +1137,24 @@ with tab_trend:
 
     trend_countries = sorted(data["country_name"].dropna().astype(str).unique().tolist())
     compare_default = [c for c in ["Indonesia", "Finland", "Norway"] if c in trend_countries] or trend_countries[:1]
-    nordic_list = [c for c in ["Denmark", "Finland", "Iceland", "Norway", "Sweden"] if c in trend_countries]
+    COMPARE_MAX = 6
+    # Tiap anggota boleh punya beberapa ejaan karena nama negara di sumber data bisa berbeda
+    COMPARE_PRESETS = {
+        "Negara Nordik": [["Denmark"], ["Finland"], ["Iceland"], ["Norway"], ["Sweden"]],
+        "Asia Tenggara": [["Indonesia"], ["Malaysia"], ["Singapore"], ["Thailand"], ["Vietnam", "Viet Nam"], ["Philippines"]],
+        "Asia Timur": [
+            ["Japan"], ["South Korea", "Korea, Republic of", "Korea"], ["China"],
+            ["Taiwan", "Taiwan Province of China"],
+            ["Hong Kong", "Hong Kong S.A.R. of China", "Hong Kong SAR China"], ["Mongolia"],
+        ],
+    }
+    preset_members = {
+        name: [next(a for a in aliases if a in trend_countries) for aliases in groups if any(a in trend_countries for a in aliases)][:COMPARE_MAX]
+        for name, groups in COMPARE_PRESETS.items()
+    }
 
-    def _set_nordic():
-        st.session_state["compare_countries"] = list(nordic_list)
+    def _set_group(members):
+        st.session_state["compare_countries"] = list(members)
 
     def _set_default():
         st.session_state["compare_countries"] = list(compare_default)
@@ -855,20 +1162,26 @@ with tab_trend:
     if "compare_countries" not in st.session_state:
         st.session_state["compare_countries"] = list(compare_default)
     # buang pilihan yang tidak ada lagi pada data terfilter (mis. setelah filter sidebar diubah)
-    st.session_state["compare_countries"] = [c for c in st.session_state["compare_countries"] if c in trend_countries][:5]
+    st.session_state["compare_countries"] = [c for c in st.session_state["compare_countries"] if c in trend_countries][:COMPARE_MAX]
 
     st.markdown("##### Bandingkan negara")
-    btn_a, btn_b, _spacer = st.columns([1, 1, 4])
-    btn_a.button("Negara Nordik", on_click=_set_nordic, key="btn_nordic", disabled=not nordic_list, width="stretch")
-    btn_b.button("Pilihan awal", on_click=_set_default, key="btn_default", width="stretch")
+    st.caption("Pilih satu kelompok negara dengan sekali klik, atau susun sendiri lewat kotak pilihan di bawahnya.")
+    btn_cols = st.columns([1, 1, 1, 1, 2])
+    for col, (group_name, members) in zip(btn_cols, preset_members.items()):
+        col.button(group_name, on_click=_set_group, args=(members,), key=f"btn_group_{group_name}", disabled=not members, width="stretch")
+    btn_cols[3].button("Pilihan awal", on_click=_set_default, key="btn_default", width="stretch")
     compare_selected = st.multiselect(
-        "Negara yang dibandingkan (1–5)",
+        f"Negara yang dibandingkan (1–{COMPARE_MAX})",
         trend_countries,
-        max_selections=5,
+        max_selections=COMPARE_MAX,
         key="compare_countries",
         placeholder="Pilih negara",
     )
-    st.caption("Daftar negara mengikuti filter di panel kiri. Tombol \"Negara Nordik\" mengisi Denmark, Finlandia, Islandia, Norwegia, dan Swedia yang tersedia.")
+    st.caption(
+        "Daftar negara mengikuti filter di panel kiri; negara yang tidak ada pada filter dilewati. "
+        "Kelompok Nordik: Denmark, Finlandia, Islandia, Norwegia, Swedia. "
+        "Asia Tenggara dan Asia Timur diisi negara-negara utama yang tersedia (maksimal 6)."
+    )
     if compare_selected:
         compare_data = (
             data[data["country_name"].isin(compare_selected)]
@@ -885,7 +1198,7 @@ with tab_trend:
                 color="country_name",
                 markers=True,
                 labels={"year": "Tahun", "happiness_score": "Skor kebahagiaan", "country_name": "Negara"},
-                color_discrete_sequence=["#6686A8", "#A56F89", "#8A9F70", "#C28A48", "#8C7AAE"],
+                color_discrete_sequence=CHART_PALETTE,
             )
             fig_compare.update_traces(line=dict(width=3), marker=dict(size=8))
             fig_compare.update_layout(
@@ -904,7 +1217,7 @@ with tab_trend:
             insight_box(
                 f"Dari awal hingga akhir periode yang tersedia, perubahan skor terbesar ada pada {top_c[0]} "
                 f"({top_c[1]:+.2f} poin, {top_c[2]}–{top_c[3]}) dan terkecil pada {low_c[0]} ({low_c[1]:+.2f} poin, "
-                f"{low_c[2]}–{low_c[3]}). Rekomendasi: telusuri faktor penyebab di tab Ekonomi & Sosial pada negara yang skornya menurun."
+                f"{low_c[2]}–{low_c[3]}). Rekomendasi: telusuri faktor penyebab di halaman Ekonomi & Sosial pada negara yang skornya menurun."
             )
         elif len(changes) == 1:
             insight_box(
@@ -928,14 +1241,14 @@ with tab_trend:
                 reg_year, x="year", y="skor", color="region_name", markers=True,
                 hover_data={"negara": True, "skor": ":.2f"},
                 labels={"year": "Tahun", "skor": "Rata-rata skor", "region_name": "Wilayah", "negara": "Jumlah negara"},
-                color_discrete_sequence=["#6686A8", "#A56F89", "#8A9F70", "#C28A48", "#8C7AAE", "#55978F", "#C87563", "#7E8795"],
+                color_discrete_sequence=CHART_PALETTE,
             )
             fig_reg.update_traces(line=dict(width=2.5), marker=dict(size=6))
             fig_reg.update_layout(
                 legend=dict(title_text="", orientation="h", yanchor="top", y=-0.18, xanchor="left", x=0),
                 xaxis_title="Tahun", yaxis_title="Rata-rata skor",
             )
-            show_chart(fig_reg, height=420)
+            show_chart(fig_reg, height=440, margin=dict(l=18, r=22, t=35, b=110))  # ruang bawah untuk legenda 7-8 wilayah
         reg_changes = []
         for name, grp in reg_year.groupby("region_name"):
             grp = grp.sort_values("year")
@@ -961,6 +1274,8 @@ with tab_trend:
     if pair_options:
         pc1, pc2 = st.columns(2)
         default_trend_idx = trend_countries.index("Indonesia") if "Indonesia" in trend_countries else 0
+        if st.session_state.get("trend_country") not in trend_countries:
+            st.session_state.pop("trend_country", None)
         selected_trend_country = pc1.selectbox(
             "Negara untuk analisis skor dan indikator ekonomi",
             trend_countries,
@@ -994,9 +1309,9 @@ with tab_trend:
                 v_tick0 = math.floor(v_lo / v_step) * v_step
                 fig_pair = go.Figure()
                 fig_pair.add_trace(go.Scatter(x=pair["year"], y=pair["skor"], name="Skor kebahagiaan", mode="lines+markers",
-                                              line=dict(color="#9A5D78", width=3), marker=dict(size=8)))
+                                              line=dict(color=PAL_BLUE, width=3), marker=dict(size=8)))
                 fig_pair.add_trace(go.Scatter(x=pair["year"], y=pair["nilai"], name=ind_axis_label, mode="lines+markers", yaxis="y2",
-                                              line=dict(color="#C28A48", width=3, dash="dot"), marker=dict(size=8)))
+                                              line=dict(color=PAL_GOLD, width=3, dash="dot"), marker=dict(size=8)))
                 fig_pair.update_layout(
                     xaxis_title="Tahun",
                     yaxis=dict(title="Skor kebahagiaan"),
@@ -1040,7 +1355,7 @@ with tab_trend:
 # ============================================================
 # TAB 3 — ECONOMIC AND SOCIAL ANALYSIS
 # ============================================================
-with tab_economy:
+if current_page == PAGE_ECONOMY:
     section_heading(
         "Ekonomi dan faktor sosial",
         "Bagian ini menunjukkan pola hubungan dan kontribusi yang tersedia. Hubungan statistik tidak otomatis membuktikan sebab-akibat.",
@@ -1087,8 +1402,7 @@ with tab_economy:
     else:
         st.info("Data enam faktor WHR belum cukup (minimal 8 negara dengan data lengkap) untuk menguraikan faktor penentu pada filter ini.")
 
-    col_scatter, col_economic = st.columns([1.2, 1], gap="large")
-    with col_scatter:
+    with st.container():
         with st.container(border=True):
             scatter_options = {
                 "gdp_per_kapita": ("GDP per kapita (US$)", True),
@@ -1149,10 +1463,7 @@ with tab_economy:
                         scatter_args["labels"]["year"] = "Tahun"
                     if "region_name" in scatter_data.columns and scatter_data["region_name"].notna().any():
                         scatter_args["color"] = "region_name"
-                        scatter_args["color_discrete_sequence"] = [
-                            "#6686A8", "#A56F89", "#8A9F70", "#C28A48",
-                            "#8C7AAE", "#55978F", "#C87563", "#7E8795",
-                        ]
+                        scatter_args["color_discrete_sequence"] = CHART_PALETTE
                     fig_scatter = px.scatter(**scatter_args)
                     marker_style = dict(size=9, opacity=.78, line=dict(width=.5, color="#FFFFFF"))
                     fig_scatter.update_traces(marker=marker_style)
@@ -1175,7 +1486,7 @@ with tab_economy:
                         button.args[1]["frame"]["duration"] = 900
                         button.args[1]["transition"]["duration"] = 600
                         fig_scatter.layout.sliders[0].currentvalue.prefix = "Tahun: "
-                    show_chart(fig_scatter, height=560 if animate else 430)
+                    show_chart(fig_scatter, height=540 if animate else 440)
 
                     # Korelasi Spearman = korelasi Pearson pada peringkat (tanpa butuh scipy).
                     rho = scatter_data[x_col].rank().corr(scatter_data["happiness_score"].rank())
@@ -1192,13 +1503,14 @@ with tab_economy:
                         "lanjutan, bukan bukti sebab-akibat."
                     )
 
-    with col_economic:
+    with st.container():
+        economic_cols = st.columns(2, gap="large")
         economic_charts = [
-            ("inflasi", "Tren inflasi", "Median inflasi (%)", "#C16F83"),
-            ("pengangguran", "Tren pengangguran", "Median pengangguran (%)", "#5B8790"),
+            ("inflasi", "Tren inflasi", "Median inflasi (%)", PAL_GOLD),
+            ("pengangguran", "Tren pengangguran", "Median pengangguran (%)", PAL_GOLD),
         ]
-        for field, title, y_label, color in economic_charts:
-            with st.container(border=True):
+        for (field, title, y_label, color), target_col in zip(economic_charts, economic_cols):
+            with target_col.container(border=True):
                 chart_heading(title, "Median antarnegara per tahun; tahan terhadap nilai ekstrem seperti hiperinflasi.")
                 if field not in data.columns:
                     st.info(f"Kolom {field} tidak tersedia pada Data Mart.")
@@ -1214,9 +1526,9 @@ with tab_economy:
                     markers=True,
                     labels={"year": "Tahun", field: y_label},
                 )
-                fig_economic.update_traces(line=dict(color=color, width=3), marker=dict(size=7, color="#D8B86D"))
+                fig_economic.update_traces(line=dict(color=color, width=3), marker=dict(size=7, color=color))
                 fig_economic.update_layout(showlegend=False, xaxis_title="Tahun", yaxis_title=y_label)
-                show_chart(fig_economic, height=205)
+                show_chart(fig_economic, height=300)
                 if len(annual_economic) >= 3:
                     first_e, last_e = annual_economic.iloc[0], annual_economic.iloc[-1]
                     peak_e = annual_economic.loc[annual_economic[field].idxmax()]
@@ -1225,7 +1537,8 @@ with tab_economy:
                         f"Median {field} antarnegara bergerak dari {first_e[field]:.1f}% ({int(first_e['year'])}) ke {last_e[field]:.1f}% "
                         f"({int(last_e['year'])}); puncaknya {peak_e[field]:.1f}% pada {int(peak_e['year'])} dan terendah {low_e[field]:.1f}% "
                         f"pada {int(low_e['year'])}. Rekomendasi: bandingkan dengan filter wilayah atau pendapatan untuk melihat apakah pola ini "
-                        "merata atau hanya terjadi pada kelompok tertentu."
+                        "merata atau hanya terjadi pada kelompok tertentu.",
+                        body_lines=4,
                     )
 
     st.markdown("### Enam faktor kontribusi World Happiness Report")
@@ -1242,12 +1555,12 @@ with tab_economy:
         "explained_perceptions_of_corruption": "Persepsi korupsi",
     }
     factor_color_map = {  # selaras dengan warna kartu faktor di atasnya
-        "GDP per kapita": "#D9B84A",
-        "Dukungan sosial": "#D88BB0",
-        "Harapan hidup sehat": "#8FAA5B",
-        "Kebebasan memilih": "#6F8FD0",
-        "Kemurahan hati": "#9B82C4",
-        "Persepsi korupsi": "#E0966A",
+        "GDP per kapita": PAL_GOLD,
+        "Dukungan sosial": PAL_PINK,
+        "Harapan hidup sehat": PAL_GREEN,
+        "Kebebasan memilih": PAL_BLUE,
+        "Kemurahan hati": PAL_LILAC,
+        "Persepsi korupsi": PAL_ORANGE,
     }
     available_factor_columns = [column for column in factor_labels if column in data.columns]
     if available_factor_columns:
@@ -1296,7 +1609,7 @@ with tab_economy:
 # ============================================================
 # TAB 4 — DATA EXPLORER
 # ============================================================
-with tab_data:
+if current_page == PAGE_DATA:
     section_heading(
         "Jelajahi data negara dan tahun",
         "Tabel menampilkan atribut yang berasal dari view Data Mart. Pilih kolom yang diperlukan atau unduh seluruh kolom dalam format CSV.",
@@ -1335,15 +1648,21 @@ with tab_data:
     all_display_columns = available_raw_columns + extra_columns
     display_labels = {col: display_column_labels.get(col, col) for col in all_display_columns}
 
-    st.caption(f"Jumlah data sesuai filter: {len(data):,} baris · {data['country_name'].nunique():,} negara · {data['year'].nunique():,} tahun")
+    st.markdown(
+        f'<div class="chip-row"><span class="chip">📄 {len(data):,} baris</span>'
+        f'<span class="chip">🌍 {data["country_name"].nunique():,} negara</span>'
+        f'<span class="chip">📅 {data["year"].nunique():,} tahun</span></div>',
+        unsafe_allow_html=True,
+    )
 
     all_labels = [display_labels[col] for col in all_display_columns]
     factor_cols = [c for c in all_display_columns if c.startswith("explained_")]
     presets = {
         "Ringkas": [
             "country_name", "year", "happiness_score", "happiness_rank",
-            "gdp_per_kapita", "pengangguran", "inflasi", "region_name", "income_level_name",
+            "region_name", "income_level_name", "gdp_per_kapita",
         ],
+        "Ekonomi": ["country_name", "year", "happiness_score", "gdp_per_kapita", "pengangguran", "inflasi"],
         "Faktor WHR": ["country_name", "year", "happiness_score"] + factor_cols,
         "Semua kolom": all_display_columns,
     }
@@ -1365,28 +1684,34 @@ with tab_data:
         display_data = display_data.rename(columns={col: display_labels[col] for col in selected_raw_columns})
         sort_columns = [col for col in ["Tahun", "Negara"] if col in display_data.columns]
         if sort_columns:
-            display_data = display_data.sort_values(sort_columns, ascending=[False, True][:len(sort_columns)])
+            display_data = display_data.sort_values(sort_columns, ascending=[col != "Tahun" for col in sort_columns])
 
         number_formats = {
-            "Skor Kebahagiaan": "%.3f",
-            "Batas Bawah Skor": "%.3f",
-            "Batas Atas Skor": "%.3f",
-            "Dystopia Residual": "%.3f",
-            "GDP per Kapita (US$)": "$%.2f",
+            "Skor Kebahagiaan": "%.2f",
+            "Batas Bawah Skor": "%.2f",
+            "Batas Atas Skor": "%.2f",
+            "Dystopia Residual": "%.2f",
+            "GDP per Kapita (US$)": "$%.0f",
             "Pengangguran": "%.2f",
             "Inflasi": "%.2f",
-            "Kontribusi GDP per Kapita": "%.3f",
-            "Kontribusi Dukungan Sosial": "%.3f",
-            "Kontribusi Harapan Hidup Sehat": "%.3f",
-            "Kontribusi Kebebasan": "%.3f",
-            "Kontribusi Kemurahan Hati": "%.3f",
-            "Kontribusi Persepsi Korupsi": "%.3f",
+            "Kontribusi GDP per Kapita": "%.2f",
+            "Kontribusi Dukungan Sosial": "%.2f",
+            "Kontribusi Harapan Hidup Sehat": "%.2f",
+            "Kontribusi Kebebasan": "%.2f",
+            "Kontribusi Kemurahan Hati": "%.2f",
+            "Kontribusi Persepsi Korupsi": "%.2f",
             "Populasi": "%.0f",
         }
         column_config = {}
         for label, fmt in number_formats.items():
             if label in display_data.columns:
                 column_config[label] = st.column_config.NumberColumn(label, format=fmt)
+        if "Skor Kebahagiaan" in display_data.columns:
+            column_config["Skor Kebahagiaan"] = st.column_config.ProgressColumn(
+                "Skor Kebahagiaan", format="%.2f", min_value=0.0, max_value=10.0,
+                help="Skala 0–10. Semakin panjang bar, semakin tinggi skor kebahagiaannya.",
+            )
+        st.caption("Tip: klik judul kolom untuk mengurutkan. Bar pada kolom Skor Kebahagiaan menunjukkan posisi skor pada skala 0–10.")
         st.dataframe(
             display_data,
             width="stretch",
@@ -1421,10 +1746,10 @@ with tab_data:
 #   Bukti validasi Source -> DWH -> Dasbor, lineage, dan akses (RBAC).
 #   Memakai seluruh data view (tanpa filter sidebar) agar angkanya bisa dicocokkan dengan sumber.
 # ============================================================
-with tab_quality:
+if current_page == PAGE_QUALITY:
     section_heading(
         "Kualitas data, validasi, dan lineage",
-        "Bagian ini membuktikan bahwa angka di dasbor sama dengan sumber, menunjukkan asal data tiap lapisan, dan akun database yang dipakai. "
+        "Bagian ini memeriksa angka di dasbor terhadap nilai acuan sumber, menunjukkan asal data tiap lapisan, dan hak akses akun database yang dipakai. "
         "Semua angka di sini dihitung dari seluruh isi view, tidak terpengaruh filter di panel kiri.",
     )
 
@@ -1446,15 +1771,15 @@ with tab_quality:
     n_ok = int(validation["ok"].sum())
     with st.container(border=True):
         chart_heading(
-            "Rekonsiliasi Source → DWH → Dasbor",
+            "Pemeriksaan terhadap nilai acuan sumber",
             "Nilai acuan berasal dari berkas WHR 2026 dan laporan UTS. Status Berbeda berarti perlu ditelusuri sebelum angka dipakai.",
         )
         st.dataframe(validation.drop(columns=["ok"]), width="stretch", hide_index=True)
     if n_ok == len(validation):
         insight_box(
-            f"Semua {len(validation)} pemeriksaan sesuai: jumlah baris, negara, rentang tahun, dan keunikan data di dasbor sama dengan sumber. "
-            "Artinya tidak ada baris yang hilang atau ganda sepanjang jalur sumber ke gudang data ke dasbor. "
-            "Rekomendasi: jalankan ulang pemeriksaan ini setiap kali ETL dijalankan dan simpan hasilnya sebagai bukti audit."
+            f"Semua {len(validation)} pemeriksaan sesuai dengan nilai acuan: jumlah baris, negara, rentang tahun, dan keunikan data di dasbor konsisten dengan sumber. "
+            "Pemeriksaan ini membandingkan ringkasan data dengan nilai acuan, belum membandingkan tiap baris langsung dengan tabel sumber dan tabel fakta. "
+            "Rekomendasi: jalankan ulang pemeriksaan ini setiap kali ETL dijalankan, dan untuk bukti audit tambahkan pencocokan jumlah baris antar-lapisan."
         )
     else:
         beda = validation.loc[~validation["ok"], "Pemeriksaan"].tolist()
@@ -1483,7 +1808,7 @@ with tab_quality:
                 x="Kelengkapan (%)", y="Kolom", orientation="h", text="Kelengkapan (%)",
                 hover_data={"Nilai kosong": True},
             )
-            fig_comp.update_traces(marker_color="#C28A48", texttemplate="%{text:.1f}%", textposition="outside", cliponaxis=False)
+            fig_comp.update_traces(marker_color=PAL_GREY, texttemplate="%{text:.1f}%", textposition="outside", cliponaxis=False)
             fig_comp.update_yaxes(automargin=True)
             fig_comp.update_layout(showlegend=False, xaxis_title="Kelengkapan (%)", yaxis_title="", margin=dict(l=10, r=50, t=12, b=12))
             fig_comp.update_xaxes(range=[0, 112])
@@ -1518,20 +1843,41 @@ with tab_quality:
 
     # --- 4. Akses (RBAC) ---
     db_user = os.getenv("DB_USER", "postgres")
+    privileges = check_db_privileges()
     with st.container(border=True):
-        chart_heading("Akses database (RBAC)", "Prinsip least privilege: dasbor memakai akun yang hanya boleh membaca data mart.")
-        rbac_ok = db_user != "postgres"
-        st.markdown(
-            f"**Akun koneksi saat ini:** `{db_user}`  \n"
-            + ("✅ Bukan akun superuser; dasbor berjalan dengan hak minimal." if rbac_ok
-               else "⚠️ Dasbor masih memakai akun `postgres` (superuser). Ganti `DB_USER` di `.env` ke akun khusus baca, mis. `dashboard_ro`.")
-        )
-    insight_box(
-        ("Dasbor terhubung dengan akun khusus baca, sehingga kebocoran kredensial tidak memberi akses ubah atau hapus data. "
-         if rbac_ok else
-         "Dasbor terhubung dengan akun superuser, sehingga kredensial yang bocor bisa dipakai mengubah atau menghapus data. ")
-        + "Rekomendasi: simpan kredensial hanya di .env atau pengelola rahasia (bukan di GitHub) dan tinjau hak akses secara berkala."
-    )
+        chart_heading("Akses database (RBAC)", "Prinsip least privilege: dasbor memakai akun yang hanya boleh membaca data mart. Hak akses dibaca langsung dari database.")
+        if privileges is None:
+            rbac_state = "unknown"
+            st.markdown(
+                f"**Akun koneksi saat ini:** `{db_user}`  \n"
+                "⚠️ Hak akses akun tidak dapat dibaca dari database, jadi status least privilege belum bisa diverifikasi."
+            )
+        else:
+            rbac_checks = [
+                ("Bukan superuser", not privileges["is_superuser"]),
+                ("Boleh membaca view data mart (SELECT)", bool(privileges["can_select"])),
+                ("Tidak boleh mengubah atau menghapus data pada view (INSERT/UPDATE/DELETE)", not privileges["can_write"]),
+                ("Tidak boleh membuat objek di skema mart_schema", not privileges["can_create"]),
+            ]
+            rbac_state = "ok" if all(ok for _, ok in rbac_checks) else "risk"
+            st.markdown(f"**Akun koneksi saat ini:** `{privileges['db_user']}`")
+            st.dataframe(
+                pd.DataFrame(
+                    {
+                        "Pemeriksaan hak akses": [name for name, _ in rbac_checks],
+                        "Status": ["✅ Sesuai" if ok else "⚠️ Perlu ditinjau" for _, ok in rbac_checks],
+                    }
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+    if rbac_state == "ok":
+        rbac_text = "Akun koneksi hanya punya hak baca pada data mart, sehingga kredensial yang bocor tidak bisa dipakai mengubah atau menghapus data lewat akun ini. "
+    elif rbac_state == "risk":
+        rbac_text = "Akun koneksi punya hak lebih besar dari yang dibutuhkan dasbor (lihat baris bertanda ⚠️), sehingga kredensial yang bocor berpotensi dipakai mengubah atau menghapus data. Buat akun khusus baca (mis. dashboard_ro) lalu ganti DB_USER di file .env. "
+    else:
+        rbac_text = "Hak akses akun belum bisa diverifikasi dari database, sehingga prinsip least privilege belum terbukti. "
+    insight_box(rbac_text + "Rekomendasi: simpan kredensial hanya di .env atau pengelola rahasia (bukan di GitHub) dan tinjau hak akses secara berkala.")
 
 
 # ============================================================
